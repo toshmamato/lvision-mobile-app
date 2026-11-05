@@ -14,7 +14,7 @@ import { useStore } from '@/lib/store';
 
 const post = async (url: string, body: object) => {
   try {
-    const response = await fetch(url, {
+    const r = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -22,14 +22,12 @@ const post = async (url: string, body: object) => {
       body: JSON.stringify(body),
     });
 
-    return {
-      ok: response.ok,
-      d: await response.json().catch(() => ({})),
-    };
+    const d = await r.json();
+    return { ok: r.ok, d };
   } catch {
     return {
       ok: false,
-      d: { error: 'network' },
+      d: { error: 'network_error' },
     };
   }
 };
@@ -41,7 +39,6 @@ export default function LoginModal() {
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [ph, setPh] = useState('');
   const [code, setCode] = useState('');
-  const [dev, setDev] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -49,52 +46,50 @@ export default function LoginModal() {
     setMounted(true);
 
     fetch('/api/me')
-      .then(r => r.json())
-      .then(d => setUser(d.user))
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.user) setUser(d.user);
+      })
       .catch(() => {});
   }, [setUser]);
 
   const full = '+998' + ph.replace(/\D/g, '');
 
   const close = () => {
-    setLogin(false);
     setStep('phone');
     setPh('');
     setCode('');
-    setDev('');
     setErr('');
     setBusy(false);
+    setLogin(false);
   };
 
   useEffect(() => {
     if (!loginOpen) return;
 
     const previousOverflow = document.body.style.overflow;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
     document.body.style.overflow = 'hidden';
 
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+
+    window.addEventListener('keydown', handleKey);
+
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKey);
     };
   }, [loginOpen]);
 
-  async function send() {
-    setErr('');
-
+  const send = async () => {
     if (ph.replace(/\D/g, '').length !== 9) {
-      setErr('Введите 9 цифр номера');
+      setErr('Telefon raqamini to‘liq kiriting');
       return;
     }
 
     setBusy(true);
+    setErr('');
 
     const r = await post('/api/auth/send', {
       phone: full,
@@ -103,27 +98,33 @@ export default function LoginModal() {
     setBusy(false);
 
     if (!r.ok) {
-      setErr(
-        r.d.error === 'wait'
-          ? 'Подождите 30 секунд и попробуйте снова'
-          : 'Не удалось отправить код'
-      );
+      if (r.d.error === 'wait') {
+        setErr('30 soniyadan keyin qayta urinib ko‘ring');
+      } else {
+        setErr('Kod yaratishda xatolik yuz berdi');
+      }
       return;
     }
+
+    if (!r.d.devCode) {
+      setErr('Kod ko‘rsatilmayapti. SMS_MODE=alert sozlamasini tekshiring.');
+      return;
+    }
+
+    alert(`L VISION tasdiqlash kodi: ${r.d.devCode}`);
 
     setStep('code');
     setCode('');
-    setDev(r.d.devCode || '');
-  }
+  };
 
-  async function verify() {
+  const verify = async () => {
     if (code.length !== 6) {
-      setErr('Введите 6 цифр кода');
+      setErr('6 xonali kodni kiriting');
       return;
     }
 
-    setErr('');
     setBusy(true);
+    setErr('');
 
     const r = await post('/api/auth/verify', {
       phone: full,
@@ -134,218 +135,174 @@ export default function LoginModal() {
 
     if (!r.ok) {
       setErr(
-        r.d.error === 'wrong'
-          ? 'Неверный код'
-          : 'Код истёк, запросите новый'
+        r.d.error === 'expired'
+          ? 'Kod muddati tugagan. Yangi kod oling.'
+          : 'Kod noto‘g‘ri. Qayta tekshiring.'
       );
       return;
     }
 
-    setUser(r.d.user);
-    close();
-  }
+    if (r.d.user) {
+      setUser(r.d.user);
+    }
 
-  if (!mounted) return null;
+    close();
+  };
+
+  if (!mounted || !loginOpen) return null;
 
   return createPortal(
     <AnimatePresence>
       {loginOpen && (
-        <>
-          {dev && step === 'code' && (
-            <motion.div
-              initial={{ y: -30, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: -30, opacity: 0 }}
-              className="fixed left-4 right-4 top-4 z-[320] mx-auto w-auto max-w-[400px] rounded-2xl border border-white/15 bg-[#1c1c1e]/95 p-4 text-white shadow-2xl backdrop-blur-xl"
-            >
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-black">
-                  <MessageSquare size={20} />
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs text-white/60">
-                    СООБЩЕНИЯ · L VISION
-                  </p>
-
-                  <p className="mt-1 break-words text-sm">
-                    Ваш код:{' '}
-                    <b className="text-lg tracking-widest">
-                      {dev}
-                    </b>
-                  </p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* Background */}
+        <motion.div
+          className="fixed inset-0 z-[99999] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-md sm:p-5"
+          style={{
+            height: '100dvh',
+            minHeight: '100svh',
+          }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) close();
+          }}
+        >
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={close}
-            className="fixed inset-0 z-[300] bg-black/75 backdrop-blur-sm"
-          />
-
-          {/* Modal wrapper */}
-          <div
-            className="fixed inset-0 z-[310] flex items-center justify-center overflow-x-hidden overflow-y-auto overscroll-contain p-4"
-            onClick={close}
-            style={{
-              height: '100dvh',
-              minHeight: '100svh',
-            }}
+            className="login-modal relative my-auto w-full max-w-md overflow-hidden rounded-3xl border border-[#d4af37]/30 bg-[#111] p-6 text-white shadow-2xl sm:p-8"
+            initial={{ opacity: 0, y: 25, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.96 }}
+            transition={{ duration: 0.25 }}
           >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Вход по номеру телефона"
-              initial={{
-                opacity: 0,
-                y: 20,
-                scale: 0.97,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                scale: 1,
-              }}
-              exit={{
-                opacity: 0,
-                y: 20,
-                scale: 0.97,
-              }}
-              transition={{ duration: 0.25 }}
-              onClick={e => e.stopPropagation()}
-              className="login-modal relative my-auto w-full min-w-0 max-w-[420px] shrink-0 overflow-hidden rounded-2xl border border-line bg-bg p-5 shadow-[0_0_80px_-20px_rgba(212,175,55,.25)] sm:p-7"
+            <button
+              onClick={close}
+              type="button"
+              aria-label="Yopish"
+              className="absolute right-4 top-4 rounded-full p-2 text-white/60 transition hover:bg-white/10 hover:text-white"
             >
-              {/* Close */}
-              <button
-                type="button"
-                aria-label="Закрыть"
-                onClick={close}
-                className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-mute transition hover:bg-surf hover:text-white"
-              >
-                <X size={20} />
-              </button>
+              <X size={20} />
+            </button>
 
-              {/* Icon */}
-              <div className="mb-5 grid h-12 w-12 place-items-center rounded-full border border-ac text-[var(--g2)]">
+            <div className="mb-7 text-center">
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#d4af37]/40 bg-[#d4af37]/10 text-[#d4af37]">
                 {step === 'phone' ? (
-                  <Smartphone size={22} />
+                  <Smartphone size={30} />
                 ) : (
-                  <ShieldCheck size={22} />
+                  <ShieldCheck size={30} />
                 )}
               </div>
 
-              {/* Title */}
-              <h2 className="pr-8 text-xl font-light leading-snug sm:text-2xl">
-                {step === 'phone'
-                  ? 'Вход по номеру телефона'
-                  : 'Введите код'}
+              <h2 className="text-2xl font-semibold tracking-wide text-[#e5c76b]">
+                L VISION
               </h2>
 
-              <p className="mb-5 mt-2 break-words text-sm text-mute">
+              <p className="mt-2 text-sm text-white/60">
                 {step === 'phone'
-                  ? 'Без номера телефона оформить заказ нельзя.'
-                  : `Код отправлен на ${full}`}
+                  ? 'Hisobingizga kirish uchun telefon raqamingizni kiriting'
+                  : 'Telefon raqamingizga tegishli tasdiqlash kodini kiriting'}
               </p>
+            </div>
 
-              {/* Phone input */}
-              {step === 'phone' ? (
-                <div className="flex w-full min-w-0">
-                  <span className="flex shrink-0 items-center justify-center rounded-l-lg border border-r-0 border-line bg-surf px-3 text-sm">
-                    +998
-                  </span>
+            {step === 'phone' ? (
+              <div className="space-y-5">
+                <div>
+                  <label className="mb-2 block text-sm text-white/70">
+                    Telefon raqami
+                  </label>
 
-                  <input
-                    autoFocus
-                    inputMode="numeric"
-                    type="tel"
-                    autoComplete="tel-national"
-                    maxLength={9}
-                    placeholder="90 123 45 67"
-                    value={ph}
-                    onChange={e => {
-                      setPh(
-                        e.target.value
-                          .replace(/\D/g, '')
-                          .slice(0, 9)
-                      );
-                    }}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') send();
-                    }}
-                    className="min-w-0 flex-1 rounded-l-none"
-                  />
+                  <div className="flex items-center rounded-xl border border-white/10 bg-white/5 px-4 transition focus-within:border-[#d4af37]">
+                    <span className="mr-3 text-[#d4af37]">
+                      +998
+                    </span>
+
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={9}
+                      placeholder="90 123 45 67"
+                      value={ph}
+                      onChange={(e) => {
+                        setPh(
+                          e.target.value.replace(/\D/g, '').slice(0, 9)
+                        );
+                        setErr('');
+                      }}
+                      className="w-full bg-transparent py-4 text-white outline-none placeholder:text-white/25"
+                    />
+                  </div>
                 </div>
-              ) : (
-                <input
-                  autoFocus
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  type="text"
-                  maxLength={6}
-                  placeholder="••••••"
-                  value={code}
-                  onChange={e => {
-                    setCode(
-                      e.target.value
-                        .replace(/\D/g, '')
-                        .slice(0, 6)
-                    );
-                  }}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && code.length === 6) {
-                      verify();
-                    }
-                  }}
-                  className="w-full text-center text-2xl tracking-[.5em]"
-                />
-              )}
 
-              {/* Error */}
-              <p className="min-h-6 break-words pt-2 text-xs text-red-500">
-                {err}
-              </p>
+                {err && (
+                  <p className="text-sm text-red-400">{err}</p>
+                )}
 
-              {/* Submit */}
-              <button
-                type="button"
-                className="btn mt-2 w-full"
-                disabled={
-                  busy ||
-                  (step === 'phone' && ph.length !== 9) ||
-                  (step === 'code' && code.length !== 6)
-                }
-                onClick={step === 'phone' ? send : verify}
-              >
-                {busy
-                  ? 'Подождите…'
-                  : step === 'phone'
-                    ? 'Получить код'
-                    : 'Подтвердить'}
-              </button>
-
-              {/* Change phone */}
-              {step === 'code' && (
                 <button
                   type="button"
-                  className="mt-4 min-h-10 w-full text-xs text-mute underline"
+                  onClick={send}
+                  disabled={busy}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d4af37] to-[#f5df91] py-4 font-semibold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy ? 'Kutilmoqda...' : 'Kodni olish'}
+                  <MessageSquare size={18} />
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div>
+                  <p className="mb-3 text-sm text-white/60">
+                    Kod {full} raqami uchun yaratildi.
+                  </p>
+
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={code}
+                    onChange={(e) => {
+                      setCode(
+                        e.target.value.replace(/\D/g, '').slice(0, 6)
+                      );
+                      setErr('');
+                    }}
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-4 text-center text-2xl tracking-[0.5em] text-[#e5c76b] outline-none transition placeholder:text-white/20 focus:border-[#d4af37]"
+                  />
+                </div>
+
+                {err && (
+                  <p className="text-sm text-red-400">{err}</p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={verify}
+                  disabled={busy}
+                  className="w-full rounded-xl bg-gradient-to-r from-[#d4af37] to-[#f5df91] py-4 font-semibold text-black transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy ? 'Tekshirilmoqda...' : 'Tasdiqlash'}
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setStep('phone');
-                    setDev('');
                     setCode('');
                     setErr('');
                   }}
+                  className="w-full py-2 text-sm text-white/50 transition hover:text-[#d4af37]"
                 >
-                  Изменить номер
+                  Telefon raqamini o‘zgartirish
                 </button>
-              )}
-            </motion.div>
-          </div>
-        </>
+              </div>
+            )}
+
+            <p className="mt-7 text-center text-xs text-white/30">
+              L VISION — Premium Fashion Experience
+            </p>
+          </motion.div>
+        </motion.div>
       )}
     </AnimatePresence>,
     document.body
