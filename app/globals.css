@@ -763,3 +763,30 @@
     transition-duration: .01ms !important;
   }
 }
+.login-modal {
+  width: min(100%, 480px);
+  max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+
+.login-modal * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.login-modal input {
+  width: 100%;
+  min-width: 0;
+}
+
+.login-modal button {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .login-modal {
+    width: calc(100vw - 32px);
+    padding: 20px;
+  }
+}
