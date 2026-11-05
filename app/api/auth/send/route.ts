@@ -4,7 +4,11 @@ import { admin, hash } from '@/lib/server';
 import { normPhone } from '@/lib/phone';
 
 export async function POST(req: Request) {
+  let stage = 'request';
+
   try {
+    stage = 'parse_phone';
+
     const { phone } = await req.json();
     const ph = normPhone(phone);
 
@@ -15,13 +19,24 @@ export async function POST(req: Request) {
       );
     }
 
+    stage = 'supabase_admin';
     const db = admin();
 
-    const { data: last } = await db
+    stage = 'otp_lookup';
+
+    const { data: last, error: lookupError } = await db
       .from('otp_codes')
       .select('created_at')
       .eq('phone', ph)
       .maybeSingle();
+
+    if (lookupError) {
+      console.error('OTP lookup error:', lookupError);
+      return Response.json(
+        { error: 'database_lookup_error' },
+        { status: 500 }
+      );
+    }
 
     if (
       last &&
@@ -33,15 +48,21 @@ export async function POST(req: Request) {
       );
     }
 
+    stage = 'generate_code';
     const code = String(
       crypto.randomInt(100000, 1000000)
     );
+
+    stage = 'hash_code';
+    const codeHash = hash(ph, code);
+
+    stage = 'otp_upsert';
 
     const { error } = await db
       .from('otp_codes')
       .upsert({
         phone: ph,
-        code_hash: hash(ph, code),
+        code_hash: codeHash,
         expires_at: new Date(
           Date.now() + 5 * 60000
         ).toISOString(),
@@ -50,6 +71,7 @@ export async function POST(req: Request) {
       });
 
     if (error) {
+      console.error('OTP upsert error:', error);
       return Response.json(
         { error: 'database_error' },
         { status: 500 }
@@ -60,11 +82,12 @@ export async function POST(req: Request) {
       ok: true,
       devCode: code,
     });
+
   } catch (error) {
-    console.error('OTP send error:', error);
+    console.error('OTP send failed at:', stage, error);
 
     return Response.json(
-      { error: 'server_error' },
+      { error: 'server_error', stage },
       { status: 500 }
     );
   }
