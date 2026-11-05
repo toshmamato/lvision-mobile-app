@@ -790,3 +790,32 @@
     padding: 20px;
   }
 }
+.login-modal {
+  position: relative;
+  width: min(100%, 420px);
+  max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+
+.login-modal * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.login-modal input {
+  width: 100%;
+  min-width: 0;
+}
+
+.login-modal .btn {
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .login-modal {
+    width: calc(100vw - 32px);
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+}
