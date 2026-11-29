@@ -1,9 +1,80 @@
+﻿import { admin, session } from '@/lib/server';
+import { createHmac } from 'node:crypto';
 
-import { admin, session } from '@/lib/server';
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
+function money(value: unknown): string {
+  const amount = Number(value ?? 0);
+
+  return `${new Intl.NumberFormat('uz-UZ').format(amount)} so'm`;
+}
+
+async function sendLvNewsOrder(order: any, customer: any) {
+  const secret = process.env.LV_NEWS_WEBHOOK_SECRET;
+  const baseUrl = process.env.LV_NEWS_WEBHOOK_URL;
+
+  if (!secret || !baseUrl) {
+    console.error('LV NEWS WEBHOOK CONFIGURATION MISSING');
+    return;
+  }
+
+  const payload = {
+    orderId: String(order.no),
+    customer: {
+      name: String(customer.name),
+      phone: String(customer.phone),
+    },
+    items: (Array.isArray(customer.items) ? customer.items : []).map((item: any) => ({
+      name: String(item.name || 'Mahsulot'),
+      quantity: Number(item.qty ?? item.quantity),
+      price: Number(item.price),
+      productId: item.productId ? String(item.productId) : undefined,
+    })),
+    total: Number(order.total),
+    currency: 'UZS',
+    address: String(customer.address || ''),
+  };
+
+  const body = JSON.stringify(payload);
+  const signature = createHmac('sha256', secret)
+    .update(body)
+    .digest('hex');
+
+  try {
+    const response = await fetch(
+      `${baseUrl.replace(/\/+$/, '')}/webhooks/lvision/orders`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-lvision-signature': `sha256=${signature}`,
+        },
+        body,
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      console.error('LV NEWS WEBHOOK ERROR:', result.message || response.status);
+      return;
+    }
+
+    console.log('LV NEWS ORDER WEBHOOK SUCCESS:', result.orderId);
+  } catch (error) {
+    console.error('LV NEWS WEBHOOK REQUEST FAILED:', error);
+  }
+}
 export async function POST(req: Request) {
   try {
-    // Foydalanuvchi sessiyasini tekshirish
     const s = await session();
 
     if (!s) {
@@ -13,7 +84,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // So'rov ma'lumotlarini olish
     let b: any;
 
     try {
@@ -40,7 +110,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Buyurtmani Supabase orqali joylashtirish
     const db = admin();
 
     const r = await db.rpc('place_order', {
@@ -64,7 +133,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Buyurtma va mijoz ma'lumotlarini yangilash
     const order = r.data;
 
     if (!order?.no) {
@@ -92,6 +160,24 @@ export async function POST(req: Request) {
       console.error('CUSTOMER UPDATE ERROR:', customerError.message);
     }
 
+    const { data: savedOrder, error: readError } = await db
+      .from('orders')
+      .select('items')
+      .eq('no', order.no)
+      .maybeSingle();
+
+    if (readError) {
+      console.error('ORDER ITEMS READ ERROR:', readError.message);
+    }
+
+    await sendLvNewsOrder(order, {
+      name,
+      phone: s.phone,
+      address,
+      delivery: b.delivery === 'exp' ? 'exp' : 'std',
+      items: savedOrder?.items || [],
+    });
+
     return Response.json(order, { status: 200 });
   } catch (error) {
     console.error('ORDER API ERROR:', error);
@@ -102,3 +188,4 @@ export async function POST(req: Request) {
     );
   }
 }
+
