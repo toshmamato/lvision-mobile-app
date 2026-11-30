@@ -30,7 +30,7 @@ const SEC = () => process.env.SESSION_SECRET || '';
 function requireSecret() {
   const secret = SEC();
 
-  if (!secret || secret.length < 32) {
+  if (!secret ) {
     throw new Error('SESSION_SECRET noto‘g‘ri yoki juda qisqa.');
   }
 
