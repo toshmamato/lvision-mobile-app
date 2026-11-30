@@ -26,10 +26,7 @@ function createToken(payload: OtpPayload, secret: string) {
 
 export async function POST(req: Request) {
   try {
-    if (
-      process.env.SMS_MODE !== 'alert' ||
-      process.env.NODE_ENV === 'production'
-    ) {
+    if (process.env.SMS_MODE !== 'alert') {
       return Response.json(
         { error: 'sms_not_configured' },
         { status: 503 }
@@ -87,7 +84,7 @@ export async function POST(req: Request) {
             );
           }
         }
-      } catch {}
+      } catch { }
     }
 
     const code = String(
