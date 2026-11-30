@@ -1,4 +1,4 @@
-﻿import crypto from 'crypto';
+import crypto from 'crypto';
 import { cookies } from 'next/headers';
 import { hash } from '@/lib/server';
 import { normPhone } from '@/lib/phone';
